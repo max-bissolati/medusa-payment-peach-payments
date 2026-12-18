@@ -2,6 +2,11 @@
 
 ## What's next
 
+**Release 0.2.0.** Branch `feat/library-exports` holds the library export, the status fields, the
+typed request error with `timeoutMs` and caller `customParameters` (CHANGELOG 2026-12-18). It needs
+its pull request with green CI, then the release checklist in `docs/RELEASING.md`. PlayLocal's
+backend pins this version once it is on npm.
+
 **Complete publishing setup and maintain.** npm already serves v0.1.5. The old GitHub Actions
 publish attempt failed because no `NPM_TOKEN` was configured. The replacement workflow uses npm
 trusted publishing; configure the owner-side trust entry described in `docs/RELEASING.md` before

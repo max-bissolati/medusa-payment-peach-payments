@@ -152,8 +152,35 @@ options: {
 | `PEACH_MERCHANT_NAME` | `merchantName` | |
 | `PEACH_DEFAULT_CURRENCY` | `defaultCurrency` | fallback only, no ZAR default |
 | `PEACH_DEFAULT_COUNTRY_CODE` | `defaultCountryCode` | fallback only |
+| `PEACH_TIMEOUT_MS` | `timeoutMs` | optional per-request timeout, unset means none |
 
 </details>
+
+## Use as a library
+
+From 0.2.0 a backend that calls Peach itself, outside Medusa's Payment module, can import the same client,
+verifier and result-code map the provider uses:
+
+```ts
+import {
+  PeachClient,
+  PEACH_HOSTS,
+  PeachRequestError,
+  verifyPeachWebhook,
+  mapResultCodeToStatus,
+  isSuccessful,
+  amountsMatch,
+} from "medusa-payment-peach-payments/lib"
+import type { PeachOptions, PeachStatusResult } from "medusa-payment-peach-payments/lib"
+```
+
+- `getStatus` also returns `currency` and `merchantTransactionId` when Peach sends them.
+- `createCheckout` accepts `customParameters`, a map of your own keys sent to Peach (the provider's
+  `medusaSessionId` wins on a clash).
+- A failed call throws `PeachRequestError` with `operation`, `status`, `resultCode` and `timedOut`. Its
+  message never carries Peach's response body, which stays on `error.body`; do not log that field.
+- `timeoutMs` in the options puts a timeout on every request. A timed-out create is not retried, and Peach
+  does not deduplicate on `merchantTransactionId`, so look the checkout up before creating another.
 
 ## Webhooks
 

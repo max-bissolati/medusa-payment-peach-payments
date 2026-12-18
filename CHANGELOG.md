@@ -1,5 +1,31 @@
 # Changelog
 
+## 2026-12-18 (v0.2.0, prepared, not yet published)
+
+A minor release that lets a backend use the plugin's Peach code as a library. Nothing in the provider's
+own behaviour changes, and the 182 existing tests pass unchanged (203 with the new ones).
+
+- **Library export.** `src/lib.ts` re-exports `PeachClient`, `PEACH_HOSTS`, `PeachRequestError`,
+  `verifyPeachWebhook`, `mapResultCodeToStatus`, `isSuccessful`, `amountsMatch` and the public types.
+  `medusa plugin:build` compiles it to `.medusa/server/src/lib.js` and the declarations pass writes
+  `lib.d.ts`, so the existing `./*` export serves `medusa-payment-peach-payments/lib` with no new
+  exports key. Proved with a scratch consumer installing the packed tarball. The CI and release
+  artifact checks now require both files.
+- **Two fields on the status result.** `getStatus` returns `currency` and `merchantTransactionId`,
+  read from every shape it already reads (flat, nested `payment`, `payments[0]`), and absent when
+  Peach omits them or sends a blank or non-string value.
+- **A typed request error.** Every failed call (OAuth, checkout, status, an HTTP failure of a refund,
+  a create with no `checkoutId`) throws `PeachRequestError` with `operation`, `status`, a well-formed
+  `resultCode` and `timedOut`. The message no longer carries Peach's response body, which can echo
+  request data; the body stays on `error.body`. A declined refund still throws its own
+  "not successful" error, as before.
+- **An optional timeout.** `timeoutMs` puts an `AbortSignal.timeout` on every request. A timeout
+  throws `PeachRequestError` with `timedOut: true` and is never retried. Unset means no timeout, as
+  before.
+- **Caller custom parameters.** `createCheckout` accepts `customParameters`, sent to Peach as
+  `customParameters`; the provider's own `medusaSessionId` wins on a clash, and nothing is sent when
+  the map is empty.
+
 ## Unreleased, 2026-10-07
 
 - Protected main with required pull requests, passing CI, resolved conversations, and blocks on
