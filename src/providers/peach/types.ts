@@ -60,6 +60,12 @@ export interface PeachOptions {
    * logs a warning (once per code), since that loosens a fail-closed default.
    */
   resultCodeOverrides?: PeachResultCodeOverrides
+  /**
+   * Optional per-request timeout in milliseconds for every call to Peach. When set, each
+   * `fetch` carries an AbortSignal and a timeout throws a `PeachRequestError` with
+   * `timedOut: true`. Unset (the default) means no client-side timeout, as before.
+   */
+  timeoutMs?: number
 }
 
 /** Normalised result of creating a checkout. */

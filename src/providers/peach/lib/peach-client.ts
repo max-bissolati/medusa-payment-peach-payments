@@ -2,6 +2,7 @@ import crypto from "crypto"
 import { Logger } from "@medusajs/framework/types"
 import { PeachCheckoutResult, PeachMode, PeachOptions, PeachStatusResult } from "../types"
 import { isSuccessful } from "./result-codes"
+import { PeachRequestError, isTimeoutAbort } from "./request-error"
 
 interface Hosts {
   /** OAuth token service. */
@@ -84,7 +85,7 @@ export class PeachClient {
     }
     this.requireCreds()
 
-    const res = await fetch(`${this.hosts.auth}/api/oauth/token`, {
+    const res = await this.send("oauth", `${this.hosts.auth}/api/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -96,9 +97,7 @@ export class PeachClient {
 
     const json = (await res.json().catch(() => ({}))) as Record<string, any>
     if (!res.ok || !json.access_token) {
-      throw new Error(
-        `Peach OAuth token request failed (${res.status}): ${JSON.stringify(json)}`
-      )
+      throw new PeachRequestError({ operation: "oauth", status: res.status, body: json })
     }
 
     const ttlSeconds = Number(json.expires_in ?? 3600)
@@ -187,7 +186,7 @@ export class PeachClient {
       }
     }
 
-    const json = await this.authedFetch(`${this.hosts.checkout}/v2/checkout`, {
+    const json = await this.authedFetch("checkout", `${this.hosts.checkout}/v2/checkout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -195,13 +194,14 @@ export class PeachClient {
 
     const checkoutId = json.checkoutId as string | undefined
     if (!checkoutId) {
-      throw new Error(`Peach /v2/checkout returned no checkoutId: ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation: "checkout (returned no checkoutId)", status: 200, body: json })
     }
     return { checkoutId, redirectUrl: json.redirectUrl as string | undefined, raw: json }
   }
 
   async getStatus(checkoutId: string): Promise<PeachStatusResult> {
     const json = await this.authedFetch(
+      "status",
       `${this.hosts.checkout}/v2/checkout/${encodeURIComponent(checkoutId)}/status`,
       { method: "GET" }
     )
@@ -336,7 +336,7 @@ export class PeachClient {
     // match the signed params exactly (plus `signature`).
     const form = new URLSearchParams({ ...signParams, signature })
 
-    const res = await fetch(`${this.hosts.apiV1}/v1/checkout/refund`, {
+    const res = await this.send("refund", `${this.hosts.apiV1}/v1/checkout/refund`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -347,7 +347,7 @@ export class PeachClient {
     })
     const json = (await res.json().catch(() => ({}))) as Record<string, any>
     if (!res.ok) {
-      throw new Error(`Peach refund failed (${res.status}): ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation: "refund", status: res.status, body: json })
     }
     // Peach V1 returns HTTP 200 even for a DECLINED refund: the outcome is in result.code.
     // Validate it so a declined refund is never silently recorded as successful.
@@ -392,12 +392,13 @@ export class PeachClient {
 
   /** Authenticated JSON fetch with a single token-refresh retry on 401. */
   private async authedFetch(
+    operation: string,
     url: string,
     init: RequestInit,
     retry = true
   ): Promise<Record<string, any>> {
     const token = await this.getToken()
-    const res = await fetch(url, {
+    const res = await this.send(operation, url, {
       ...init,
       headers: {
         ...(init.headers || {}),
@@ -408,14 +409,33 @@ export class PeachClient {
 
     if (res.status === 401 && retry) {
       this.clearToken()
-      return this.authedFetch(url, init, false)
+      return this.authedFetch(operation, url, init, false)
     }
 
     const json = (await res.json().catch(() => ({}))) as Record<string, any>
     if (!res.ok) {
-      throw new Error(`Peach request failed ${init.method} ${url} (${res.status}): ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation, status: res.status, body: json })
     }
     return json
+  }
+
+  /**
+   * `fetch` with the optional `timeoutMs` as an AbortSignal. A timeout becomes a
+   * PeachRequestError with `timedOut: true`; with no `timeoutMs` the call is unchanged.
+   */
+  private async send(operation: string, url: string, init: RequestInit): Promise<Response> {
+    const timeoutMs = this.options.timeoutMs
+    if (!timeoutMs) {
+      return fetch(url, init)
+    }
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+    } catch (e) {
+      if (isTimeoutAbort(e)) {
+        throw new PeachRequestError({ operation, timedOut: true, cause: e })
+      }
+      throw e
+    }
   }
 
   private requireCreds(): void {
