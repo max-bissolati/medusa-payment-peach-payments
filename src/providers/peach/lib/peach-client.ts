@@ -56,6 +56,12 @@ export interface CreateCheckoutArgs {
    * Pre-GA field; harmless if the entity ignores it.
    */
   requiresShipping?: boolean
+  /**
+   * Caller-supplied custom parameters sent as Peach `customParameters`, e.g. a correlation
+   * key of the caller's own. The plugin's own `medusaSessionId` (from `sessionId`) wins on
+   * a clash, so webhook mapping is never broken by a caller.
+   */
+  customParameters?: Record<string, string>
 }
 
 export class PeachClient {
@@ -136,8 +142,12 @@ export class PeachClient {
       shopperResultUrl,
     }
 
+    const customParameters: Record<string, string> = { ...(args.customParameters || {}) }
     if (args.sessionId) {
-      body.customParameters = { medusaSessionId: args.sessionId }
+      customParameters.medusaSessionId = args.sessionId
+    }
+    if (Object.keys(customParameters).length) {
+      body.customParameters = customParameters
     }
     if (this.options.notificationUrl) {
       body.notificationUrl = this.options.notificationUrl
