@@ -225,6 +225,12 @@ export class PeachClient {
     // Peach amount can sit at the top level (flat) or on the (first) payment object.
     const amountRaw = json["amount"] ?? json.amount ?? payment.amount
     const amount = amountRaw !== undefined && amountRaw !== null ? String(amountRaw) : undefined
+    // Currency and the merchant's own transaction id: same flat-or-nested variability.
+    // Only non-blank strings are surfaced; anything else stays absent (never guessed).
+    const currency = readText(json.currency ?? payment.currency)
+    const merchantTransactionId = readText(
+      json.merchantTransactionId ?? payment.merchantTransactionId
+    )
 
     // A 200 /status with no result code means we can't classify the outcome: surface it
     // so a silent "pending" (which stalls cart.complete) is diagnosable.
@@ -274,6 +280,8 @@ export class PeachClient {
       resultDescription,
       transactionId: json.id ?? payment.id ?? json.paymentId,
       amount,
+      ...(currency ? { currency } : {}),
+      ...(merchantTransactionId ? { merchantTransactionId } : {}),
       medusaSessionId:
         json["customParameters[medusaSessionId]"] ?? custom.medusaSessionId,
       ...(shipping ? { shipping } : {}),
@@ -423,4 +431,9 @@ export class PeachClient {
       )
     }
   }
+}
+
+/** A non-blank string field as-is, else undefined (numbers, objects and blanks stay absent). */
+function readText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined
 }

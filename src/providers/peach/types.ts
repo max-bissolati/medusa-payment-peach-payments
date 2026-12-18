@@ -102,6 +102,10 @@ export interface PeachStatusResult {
   transactionId?: string
   /** Authoritative Peach amount for this checkout (major-unit string, e.g. "1400.00"). */
   amount?: string
+  /** ISO currency Peach reports for this checkout (e.g. "ZAR"), absent when Peach omits it. */
+  currency?: string
+  /** The merchant's own transaction id echoed by Peach, absent when Peach omits it. */
+  merchantTransactionId?: string
   /** Echoed `customParameters.medusaSessionId` when available. */
   medusaSessionId?: string
   /** Wallet-collected shipping address, when the wallet sheet returned one. */
