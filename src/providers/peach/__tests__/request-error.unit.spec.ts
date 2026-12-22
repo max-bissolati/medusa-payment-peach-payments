@@ -114,6 +114,19 @@ describe("PeachRequestError", () => {
 })
 
 describe("PeachClient timeoutMs", () => {
+  it.each([0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2147483648, "5000"])(
+    "refuses timeoutMs %p when the client is made",
+    (timeoutMs) => {
+      expect(() => new PeachClient({ ...OPTS, timeoutMs: timeoutMs as number }, logger)).toThrow(
+        "Peach Payments: timeoutMs must be a whole number of milliseconds from 1 to 2147483647, or unset"
+      )
+    }
+  )
+
+  it.each([1, 5000, 2147483647])("accepts timeoutMs %p", (timeoutMs) => {
+    expect(() => new PeachClient({ ...OPTS, timeoutMs }, logger)).not.toThrow()
+  })
+
   it("without timeoutMs no signal is sent (unchanged behaviour)", async () => {
     const calls = mockFetch([TOKEN_OK, { body: { "result.code": "000.100.110" } }])
     await new PeachClient(OPTS, logger).getStatus("co_1")

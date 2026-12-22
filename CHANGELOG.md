@@ -1,9 +1,9 @@
 # Changelog
 
-## 2026-12-18 (v0.2.0, prepared, not yet published)
+## 2026-12-22 (v0.2.0)
 
 A minor release that lets a backend use the plugin's Peach code as a library. Nothing in the provider's
-own behaviour changes, and the 182 existing tests pass unchanged (203 with the new ones).
+own behaviour changes, and the 182 existing tests pass unchanged (220 with the new ones).
 
 - **Library export.** `src/lib.ts` re-exports `PeachClient`, `PEACH_HOSTS`, `PeachRequestError`,
   `verifyPeachWebhook`, `mapResultCodeToStatus`, `isSuccessful`, `amountsMatch` and the public types.
@@ -19,9 +19,11 @@ own behaviour changes, and the 182 existing tests pass unchanged (203 with the n
   `resultCode` and `timedOut`. The message no longer carries Peach's response body, which can echo
   request data; the body stays on `error.body`. A declined refund still throws its own
   "not successful" error, as before.
-- **An optional timeout.** `timeoutMs` puts an `AbortSignal.timeout` on every request. A timeout
-  throws `PeachRequestError` with `timedOut: true` and is never retried. Unset means no timeout, as
-  before.
+- **An optional timeout.** `timeoutMs` puts an `AbortSignal.timeout` on every request, covering both
+  the wait for Peach's headers and the reading of its body, so a reply cut off by the timeout is never
+  read as an empty (pending) answer. A timeout throws `PeachRequestError` with `timedOut: true` and is
+  never retried. Unset means no timeout, as before. Any value other than a whole number from 1 to
+  2147483647 throws when the client is made. Tested against a real local HTTP server.
 - **Caller custom parameters.** `createCheckout` accepts `customParameters`, sent to Peach as
   `customParameters`; the provider's own `medusaSessionId` wins on a clash, and nothing is sent when
   the map is empty.

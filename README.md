@@ -6,7 +6,7 @@
 <img src="https://img.shields.io/npm/v/medusa-payment-peach-payments?style=flat-square&color=cb3837" alt="npm version" />
 <img src="https://img.shields.io/badge/Medusa-v2-000000?style=flat-square" alt="Medusa v2" />
 <img src="https://img.shields.io/badge/node-%E2%89%A520-3572A5?style=flat-square" alt="Node 20+" />
-<img src="https://img.shields.io/badge/tests-182%20passing-3fb950?style=flat-square" alt="182 tests passing" />
+<img src="https://img.shields.io/badge/tests-220%20passing-3fb950?style=flat-square" alt="220 tests passing" />
 <img src="https://img.shields.io/badge/license-MIT-3fb950?style=flat-square" alt="MIT license" />
 <img src="https://img.shields.io/badge/Peach%20Payments-Checkout%20V2-ff6f00?style=flat-square" alt="Peach Payments Checkout V2" />
 </p>

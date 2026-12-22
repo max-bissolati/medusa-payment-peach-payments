@@ -74,6 +74,7 @@ export class PeachClient {
   private tokenCache?: { token: string; expiresAt: number }
 
   constructor(options: PeachOptions, logger: Logger) {
+    assertTimeoutMs(options.timeoutMs)
     this.options = options
     this.logger = logger
     this.mode = options.mode === "production" ? "production" : "sandbox"
@@ -101,7 +102,7 @@ export class PeachClient {
       }),
     })
 
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson("oauth", res)
     if (!res.ok || !json.access_token) {
       throw new PeachRequestError({ operation: "oauth", status: res.status, body: json })
     }
@@ -355,7 +356,7 @@ export class PeachClient {
       },
       body: form.toString(),
     })
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson("refund", res)
     if (!res.ok) {
       throw new PeachRequestError({ operation: "refund", status: res.status, body: json })
     }
@@ -422,7 +423,7 @@ export class PeachClient {
       return this.authedFetch(operation, url, init, false)
     }
 
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson(operation, res)
     if (!res.ok) {
       throw new PeachRequestError({ operation, status: res.status, body: json })
     }
@@ -430,12 +431,13 @@ export class PeachClient {
   }
 
   /**
-   * `fetch` with the optional `timeoutMs` as an AbortSignal. A timeout becomes a
-   * PeachRequestError with `timedOut: true`; with no `timeoutMs` the call is unchanged.
+   * `fetch` with the optional `timeoutMs` as an AbortSignal. The signal stays on the
+   * response, so the same timeout also covers reading the body (`readJson`). A timeout
+   * becomes a PeachRequestError with `timedOut: true`; with no `timeoutMs` the call is unchanged.
    */
   private async send(operation: string, url: string, init: RequestInit): Promise<Response> {
     const timeoutMs = this.options.timeoutMs
-    if (!timeoutMs) {
+    if (timeoutMs === undefined) {
       return fetch(url, init)
     }
     try {
@@ -466,4 +468,37 @@ export class PeachClient {
 /** A non-blank string field as-is, else undefined (numbers, objects and blanks stay absent). */
 function readText(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined
+}
+
+/**
+ * Reads a response body as JSON. A body that is not JSON reads as `{}`, as before; a body
+ * cut off by the client's `timeoutMs` throws a timed-out PeachRequestError instead, so a
+ * timeout is never mistaken for an empty (pending) answer.
+ */
+async function readJson(operation: string, res: Response): Promise<Record<string, any>> {
+  try {
+    return (await res.json()) as Record<string, any>
+  } catch (e) {
+    if (isTimeoutAbort(e)) {
+      throw new PeachRequestError({ operation, timedOut: true, cause: e })
+    }
+    return {}
+  }
+}
+
+/** `timeoutMs` is unset, or a whole number of milliseconds from 1 to 2147483647 (setTimeout's limit). */
+function assertTimeoutMs(timeoutMs: unknown): void {
+  if (timeoutMs === undefined) {
+    return
+  }
+  if (
+    typeof timeoutMs !== "number" ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  ) {
+    throw new Error(
+      "Peach Payments: timeoutMs must be a whole number of milliseconds from 1 to 2147483647, or unset"
+    )
+  }
 }

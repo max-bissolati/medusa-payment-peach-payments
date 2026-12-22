@@ -40,9 +40,9 @@ describe("createCheckout customParameters", () => {
     const body = mockCreate()
     await new PeachClient(OPTS, logger).createCheckout({
       ...BASE,
-      customParameters: { playlocalAttempt: "bpla_01ABC" },
+      customParameters: { orderRef: "ord_01ABC" },
     })
-    expect(body().customParameters).toEqual({ playlocalAttempt: "bpla_01ABC" })
+    expect(body().customParameters).toEqual({ orderRef: "ord_01ABC" })
   })
 
   it("merges them with medusaSessionId, which wins on a clash", async () => {
@@ -63,8 +63,8 @@ describe("createCheckout customParameters", () => {
 
   it("does not mutate the caller's object", async () => {
     mockCreate()
-    const params = { playlocalAttempt: "a1" }
+    const params = { orderRef: "a1" }
     await new PeachClient(OPTS, logger).createCheckout({ ...BASE, sessionId: "s1", customParameters: params })
-    expect(params).toEqual({ playlocalAttempt: "a1" })
+    expect(params).toEqual({ orderRef: "a1" })
   })
 })
