@@ -41,6 +41,8 @@ jobs:
           npm pack --dry-run 2>&1 | tee pack.txt
           grep -q ".medusa/server/src/providers/peach/index.js" pack.txt
           grep -q ".medusa/server/src/providers/peach/index.d.ts" pack.txt
+          grep -q ".medusa/server/src/lib.js" pack.txt
+          grep -q ".medusa/server/src/lib.d.ts" pack.txt
           if grep -E "^npm notice [0-9.]+[kMB ]+ (src|examples)/" pack.txt; then
             echo "publish artifact leaks src/ or examples/" >&2
             exit 1

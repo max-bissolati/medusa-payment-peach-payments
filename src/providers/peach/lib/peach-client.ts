@@ -2,6 +2,7 @@ import crypto from "crypto"
 import { Logger } from "@medusajs/framework/types"
 import { PeachCheckoutResult, PeachMode, PeachOptions, PeachStatusResult } from "../types"
 import { isSuccessful } from "./result-codes"
+import { PeachRequestError, isTimeoutAbort } from "./request-error"
 
 interface Hosts {
   /** OAuth token service. */
@@ -55,6 +56,12 @@ export interface CreateCheckoutArgs {
    * Pre-GA field; harmless if the entity ignores it.
    */
   requiresShipping?: boolean
+  /**
+   * Caller-supplied custom parameters sent as Peach `customParameters`, e.g. a correlation
+   * key of the caller's own. The plugin's own `medusaSessionId` (from `sessionId`) wins on
+   * a clash, so webhook mapping is never broken by a caller.
+   */
+  customParameters?: Record<string, string>
 }
 
 export class PeachClient {
@@ -67,6 +74,7 @@ export class PeachClient {
   private tokenCache?: { token: string; expiresAt: number }
 
   constructor(options: PeachOptions, logger: Logger) {
+    assertTimeoutMs(options.timeoutMs)
     this.options = options
     this.logger = logger
     this.mode = options.mode === "production" ? "production" : "sandbox"
@@ -84,7 +92,7 @@ export class PeachClient {
     }
     this.requireCreds()
 
-    const res = await fetch(`${this.hosts.auth}/api/oauth/token`, {
+    const res = await this.send("oauth", `${this.hosts.auth}/api/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -94,11 +102,9 @@ export class PeachClient {
       }),
     })
 
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson("oauth", res)
     if (!res.ok || !json.access_token) {
-      throw new Error(
-        `Peach OAuth token request failed (${res.status}): ${JSON.stringify(json)}`
-      )
+      throw new PeachRequestError({ operation: "oauth", status: res.status, body: json })
     }
 
     const ttlSeconds = Number(json.expires_in ?? 3600)
@@ -137,8 +143,12 @@ export class PeachClient {
       shopperResultUrl,
     }
 
+    const customParameters: Record<string, string> = { ...(args.customParameters || {}) }
     if (args.sessionId) {
-      body.customParameters = { medusaSessionId: args.sessionId }
+      customParameters.medusaSessionId = args.sessionId
+    }
+    if (Object.keys(customParameters).length) {
+      body.customParameters = customParameters
     }
     if (this.options.notificationUrl) {
       body.notificationUrl = this.options.notificationUrl
@@ -187,7 +197,7 @@ export class PeachClient {
       }
     }
 
-    const json = await this.authedFetch(`${this.hosts.checkout}/v2/checkout`, {
+    const json = await this.authedFetch("checkout", `${this.hosts.checkout}/v2/checkout`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -195,13 +205,14 @@ export class PeachClient {
 
     const checkoutId = json.checkoutId as string | undefined
     if (!checkoutId) {
-      throw new Error(`Peach /v2/checkout returned no checkoutId: ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation: "checkout (returned no checkoutId)", status: 200, body: json })
     }
     return { checkoutId, redirectUrl: json.redirectUrl as string | undefined, raw: json }
   }
 
   async getStatus(checkoutId: string): Promise<PeachStatusResult> {
     const json = await this.authedFetch(
+      "status",
       `${this.hosts.checkout}/v2/checkout/${encodeURIComponent(checkoutId)}/status`,
       { method: "GET" }
     )
@@ -225,6 +236,12 @@ export class PeachClient {
     // Peach amount can sit at the top level (flat) or on the (first) payment object.
     const amountRaw = json["amount"] ?? json.amount ?? payment.amount
     const amount = amountRaw !== undefined && amountRaw !== null ? String(amountRaw) : undefined
+    // Currency and the merchant's own transaction id: same flat-or-nested variability.
+    // Only non-blank strings are surfaced; anything else stays absent (never guessed).
+    const currency = readText(json.currency ?? payment.currency)
+    const merchantTransactionId = readText(
+      json.merchantTransactionId ?? payment.merchantTransactionId
+    )
 
     // A 200 /status with no result code means we can't classify the outcome: surface it
     // so a silent "pending" (which stalls cart.complete) is diagnosable.
@@ -274,6 +291,8 @@ export class PeachClient {
       resultDescription,
       transactionId: json.id ?? payment.id ?? json.paymentId,
       amount,
+      ...(currency ? { currency } : {}),
+      ...(merchantTransactionId ? { merchantTransactionId } : {}),
       medusaSessionId:
         json["customParameters[medusaSessionId]"] ?? custom.medusaSessionId,
       ...(shipping ? { shipping } : {}),
@@ -328,7 +347,7 @@ export class PeachClient {
     // match the signed params exactly (plus `signature`).
     const form = new URLSearchParams({ ...signParams, signature })
 
-    const res = await fetch(`${this.hosts.apiV1}/v1/checkout/refund`, {
+    const res = await this.send("refund", `${this.hosts.apiV1}/v1/checkout/refund`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
@@ -337,9 +356,9 @@ export class PeachClient {
       },
       body: form.toString(),
     })
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson("refund", res)
     if (!res.ok) {
-      throw new Error(`Peach refund failed (${res.status}): ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation: "refund", status: res.status, body: json })
     }
     // Peach V1 returns HTTP 200 even for a DECLINED refund: the outcome is in result.code.
     // Validate it so a declined refund is never silently recorded as successful.
@@ -384,12 +403,13 @@ export class PeachClient {
 
   /** Authenticated JSON fetch with a single token-refresh retry on 401. */
   private async authedFetch(
+    operation: string,
     url: string,
     init: RequestInit,
     retry = true
   ): Promise<Record<string, any>> {
     const token = await this.getToken()
-    const res = await fetch(url, {
+    const res = await this.send(operation, url, {
       ...init,
       headers: {
         ...(init.headers || {}),
@@ -400,14 +420,34 @@ export class PeachClient {
 
     if (res.status === 401 && retry) {
       this.clearToken()
-      return this.authedFetch(url, init, false)
+      return this.authedFetch(operation, url, init, false)
     }
 
-    const json = (await res.json().catch(() => ({}))) as Record<string, any>
+    const json = await readJson(operation, res)
     if (!res.ok) {
-      throw new Error(`Peach request failed ${init.method} ${url} (${res.status}): ${JSON.stringify(json)}`)
+      throw new PeachRequestError({ operation, status: res.status, body: json })
     }
     return json
+  }
+
+  /**
+   * `fetch` with the optional `timeoutMs` as an AbortSignal. The signal stays on the
+   * response, so the same timeout also covers reading the body (`readJson`). A timeout
+   * becomes a PeachRequestError with `timedOut: true`; with no `timeoutMs` the call is unchanged.
+   */
+  private async send(operation: string, url: string, init: RequestInit): Promise<Response> {
+    const timeoutMs = this.options.timeoutMs
+    if (timeoutMs === undefined) {
+      return fetch(url, init)
+    }
+    try {
+      return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+    } catch (e) {
+      if (isTimeoutAbort(e)) {
+        throw new PeachRequestError({ operation, timedOut: true, cause: e })
+      }
+      throw e
+    }
   }
 
   private requireCreds(): void {
@@ -422,5 +462,43 @@ export class PeachClient {
           `See the medusa-payment-peach-payments README for required options.`
       )
     }
+  }
+}
+
+/** A non-blank string field as-is, else undefined (numbers, objects and blanks stay absent). */
+function readText(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined
+}
+
+/**
+ * Reads a response body as JSON. A body that is not JSON reads as `{}`, as before; a body
+ * cut off by the client's `timeoutMs` throws a timed-out PeachRequestError instead, so a
+ * timeout is never mistaken for an empty (pending) answer.
+ */
+async function readJson(operation: string, res: Response): Promise<Record<string, any>> {
+  try {
+    return (await res.json()) as Record<string, any>
+  } catch (e) {
+    if (isTimeoutAbort(e)) {
+      throw new PeachRequestError({ operation, timedOut: true, cause: e })
+    }
+    return {}
+  }
+}
+
+/** `timeoutMs` is unset, or a whole number of milliseconds from 1 to 2147483647 (setTimeout's limit). */
+function assertTimeoutMs(timeoutMs: unknown): void {
+  if (timeoutMs === undefined) {
+    return
+  }
+  if (
+    typeof timeoutMs !== "number" ||
+    !Number.isInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  ) {
+    throw new Error(
+      "Peach Payments: timeoutMs must be a whole number of milliseconds from 1 to 2147483647, or unset"
+    )
   }
 }

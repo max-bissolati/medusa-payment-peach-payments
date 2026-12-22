@@ -2,6 +2,16 @@
 
 ## What's next
 
+**Release 0.2.0.** Branch `feat/library-exports` holds the library export, the status fields, the
+typed request error with `timeoutMs` and caller `customParameters` (CHANGELOG 2026-12-18). It needs
+its pull request with green CI, then the release checklist in `docs/RELEASING.md`.
+
+**Smaller items from the 0.2.0 review.** A network failure (DNS, refused connection) still throws
+fetch's own `TypeError`, not `PeachRequestError`; wrapping it means checking every provider path that
+catches client errors first. `PeachRequestError.body` is enumerable, so `JSON.stringify(err)` includes
+it. `getStatus` reads `currency` and `merchantTransactionId` only from the top level. Importing
+`medusa-payment-peach-payments/lib` loads `@medusajs/framework/utils` (a peer dependency).
+
 **Complete publishing setup and maintain.** npm already serves v0.1.5. The old GitHub Actions
 publish attempt failed because no `NPM_TOKEN` was configured. The replacement workflow uses npm
 trusted publishing; configure the owner-side trust entry described in `docs/RELEASING.md` before

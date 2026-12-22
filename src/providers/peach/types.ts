@@ -60,6 +60,12 @@ export interface PeachOptions {
    * logs a warning (once per code), since that loosens a fail-closed default.
    */
   resultCodeOverrides?: PeachResultCodeOverrides
+  /**
+   * Optional per-request timeout in milliseconds for every call to Peach. When set, each
+   * `fetch` carries an AbortSignal and a timeout throws a `PeachRequestError` with
+   * `timedOut: true`. Unset (the default) means no client-side timeout, as before.
+   */
+  timeoutMs?: number
 }
 
 /** Normalised result of creating a checkout. */
@@ -102,6 +108,10 @@ export interface PeachStatusResult {
   transactionId?: string
   /** Authoritative Peach amount for this checkout (major-unit string, e.g. "1400.00"). */
   amount?: string
+  /** ISO currency Peach reports for this checkout (e.g. "ZAR"), absent when Peach omits it. */
+  currency?: string
+  /** The merchant's own transaction id echoed by Peach, absent when Peach omits it. */
+  merchantTransactionId?: string
   /** Echoed `customParameters.medusaSessionId` when available. */
   medusaSessionId?: string
   /** Wallet-collected shipping address, when the wallet sheet returned one. */
